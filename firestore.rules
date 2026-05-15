@@ -1,0 +1,73 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // 0. Default Deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Helpers ---
+    function isSignedIn() { return request.auth != null; }
+    function isOwner(userId) { return isSignedIn() && request.auth.uid == userId; }
+    function isVerified() { return request.auth.token.email_verified == true; }
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    // --- User Validation ---
+    function isValidUser(data) {
+      return data.uid == request.auth.uid 
+        && data.email is string && data.email.size() <= 256
+        && data.plan in ['free', 'starter', 'plus', 'pro']
+        && data.usage is map;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidUser(incoming()) 
+        && incoming().plan == 'free'; // Force free on create
+      allow update: if isOwner(userId) && isValidUser(incoming())
+        && incoming().plan == existing().plan // Users cannot upgrade themselves directly in DB
+        && incoming().diff(existing()).affectedKeys().hasOnly(['usage', 'displayName', 'photoURL', 'updatedAt']);
+    }
+
+    // --- Chat Validation ---
+    function isValidChat(data) {
+      return data.userId == request.auth.uid
+        && data.title is string && data.title.size() <= 100;
+    }
+
+    match /chats/{chatId} {
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow get: if isOwner(existing().userId);
+      allow create: if isSignedIn() && isValidChat(incoming());
+      allow update: if isOwner(existing().userId) && isValidChat(incoming());
+      allow delete: if isOwner(existing().userId);
+      
+      match /messages/{messageId} {
+        allow list, get: if isOwner(get(/databases/$(database)/documents/chats/$(chatId)).data.userId);
+        allow create: if isOwner(get(/databases/$(database)/documents/chats/$(chatId)).data.userId)
+          && incoming().role in ['user', 'assistant']
+          && incoming().content is string && incoming().content.size() <= 10000;
+      }
+    }
+
+    // --- Media Validation ---
+    function isValidMedia(data) {
+      return data.userId == request.auth.uid
+        && data.type in ['image', 'video', 'audio']
+        && data.url is string && data.url.size() <= 2048;
+    }
+
+    match /media/{mediaId} {
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow get: if isOwner(existing().userId);
+      allow create: if isSignedIn() && isValidMedia(incoming());
+      allow delete: if isOwner(existing().userId);
+    }
+  }
+}

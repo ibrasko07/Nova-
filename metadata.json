@@ -1,0 +1,11 @@
+{
+  "name": "Nova",
+  "description": "An ultra-premium, all-in-one AI operating system for chat, image/video generation, document analysis, and productivity.",
+  "requestFramePermissions": [
+    "camera",
+    "microphone"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
